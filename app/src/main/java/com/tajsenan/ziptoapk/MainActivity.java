@@ -233,7 +233,8 @@ public class MainActivity extends Activity {
                     }
                 }
             }
-            runOnUiThread(() -> status.setText("تم الرفع. جارٍ بناء APK... (" + ((attempt + 1) * 10) + " ثانية)"));
+            final int elapsedSeconds = (attempt + 1) * 10;
+            runOnUiThread(() -> status.setText("تم الرفع. جارٍ بناء APK... (" + elapsedSeconds + " ثانية)"));
             Thread.sleep(10000);
         }
         notifyBuildFinished(false, "انتهت مهلة الانتظار. قد يكون البناء ما زال جارياً؛ اضغط «التحقق وتنزيل APK الناتج» لاحقاً.");

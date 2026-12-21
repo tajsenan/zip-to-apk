@@ -197,6 +197,48 @@ public class MainActivity extends Activity {
             }
         });
     }
+    private void notifyBuildFinished(boolean success, String message) {
+        runOnUiThread(() -> {
+            status.setText(message);
+            new android.app.AlertDialog.Builder(this)
+                .setTitle(success ? "اكتمل البناء بنجاح" : "انتهى البناء")
+                .setMessage(message)
+                .setPositiveButton(success ? "حسناً — تنزيل APK" : "حسناً", (dialog, which) -> {
+                    if (success) startDownload();
+                })
+                .setCancelable(false)
+                .show();
+        });
+    }
+
+    private void waitForBuild(String pat, String commitSha) throws Exception {
+        String endpoint = "https://api.github.com/repos/tajsenan/zip-to-apk/actions/workflows/build-uploaded-project.yml/runs?branch=main&event=push&per_page=10";
+        for (int attempt = 0; attempt < 90; attempt++) {
+            HttpURLConnection c = api(endpoint, pat);
+            int rc = c.getResponseCode();
+            if (rc != 200) throw new Exception("تعذر متابعة البناء (" + rc + "): " + readStream(c.getErrorStream()));
+            JSONArray runs = new JSONObject(readStream(c.getInputStream())).getJSONArray("workflow_runs");
+            c.disconnect();
+            for (int i = 0; i < runs.length(); i++) {
+                JSONObject run = runs.getJSONObject(i);
+                if (commitSha.equals(run.optString("head_sha"))) {
+                    String state = run.optString("status");
+                    if ("completed".equals(state)) {
+                        if ("success".equals(run.optString("conclusion"))) {
+                            notifyBuildFinished(true, "اكتمل بناء APK بنجاح. اضغط الزر لتنزيله.");
+                        } else {
+                            notifyBuildFinished(false, "انتهى البناء لكنه فشل. افتح GitHub Actions لمعرفة السبب.");
+                        }
+                        return;
+                    }
+                }
+            }
+            runOnUiThread(() -> status.setText("تم الرفع. جارٍ بناء APK... (" + ((attempt + 1) * 10) + " ثانية)"));
+            Thread.sleep(10000);
+        }
+        notifyBuildFinished(false, "انتهت مهلة الانتظار. قد يكون البناء ما زال جارياً؛ اضغط «التحقق وتنزيل APK الناتج» لاحقاً.");
+    }
+
     private void startUpload() {
         String pat = token.getText().toString().trim();
         if (zipUri == null) { status.setText("اختر ملف ZIP أولاً."); return; }
@@ -243,8 +285,10 @@ public class MainActivity extends Activity {
                     String line; while ((line = r.readLine()) != null) result.append(line);
                 }
                 if (code < 200 || code >= 300) throw new Exception("GitHub رفض الرفع (" + code + "): " + result);
-                runOnUiThread(() -> status.setText("تم رفع ZIP وبدء سير العمل. افتح تبويب Actions لمتابعة البناء وتنزيل APK عند اكتماله."));
                 c.disconnect();
+                String commitSha = new JSONObject(result.toString()).getJSONObject("commit").getString("sha");
+                runOnUiThread(() -> status.setText("اكتمل رفع ZIP. جارٍ انتظار انتهاء بناء APK..."));
+                waitForBuild(pat, commitSha);
             } catch (Exception e) {
                 String msg = e.getMessage();
                 runOnUiThread(() -> status.setText("فشل: " + msg));

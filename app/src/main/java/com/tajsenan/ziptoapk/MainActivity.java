@@ -91,13 +91,21 @@ public class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == CREATE_APK && resultCode == RESULT_OK && data != null && pendingApk != null) {
             Uri target = data.getData();
-            executor.execute(() -> {
-                try (OutputStream out = getContentResolver().openOutputStream(target)) {
-                    out.write(pendingApk);
-                    runOnUiThread(() -> status.setText("تم حفظ APK بنجاح."));
-                } catch (Exception e) { runOnUiThread(() -> status.setText("فشل حفظ APK: " + e.getMessage())); }
-            });
+            final byte[] apkToSave = pendingApk;
             pendingApk = null;
+            executor.execute(() -> {
+                try {
+                    if (apkToSave.length == 0) throw new Exception("ملف APK فارغ؛ أُوقف الحفظ.");
+                    try (OutputStream out = getContentResolver().openOutputStream(target, "w")) {
+                        if (out == null) throw new Exception("تعذر فتح مكان الحفظ.");
+                        out.write(apkToSave);
+                        out.flush();
+                    }
+                    runOnUiThread(() -> status.setText("تم حفظ APK بنجاح. الحجم: " + apkToSave.length + " بايت."));
+                } catch (Exception e) {
+                    runOnUiThread(() -> status.setText("فشل حفظ APK: " + e.getMessage()));
+                }
+            });
             return;
         }
         if (requestCode == PICK_ZIP && resultCode == RESULT_OK && data != null) {

@@ -13,15 +13,25 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Extract project
+      - name: Extract project and locate Gradle root
         run: |
           mkdir -p uploaded
           unzip -q input/project.zip -d uploaded
-          test -f uploaded/settings.gradle -o -f uploaded/settings.gradle.kts
+          SETTINGS_FILE=$(find uploaded -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "لم يتم العثور على settings.gradle أو settings.gradle.kts داخل ملف ZIP. يجب أن يحتوي ZIP على مشروع Android يستخدم Gradle."
+            echo "محتويات الأرشيف:"
+            find uploaded -maxdepth 3 -type f | head -80
+            exit 1
+          fi
+          PROJECT_DIR=$(dirname "$SETTINGS_FILE")
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "تم العثور على مشروع Gradle في: $PROJECT_DIR"
       - uses: gradle/actions/setup-gradle@v4
       - name: Build APK
-        working-directory: uploaded
-        run: gradle assembleDebug
+        run: |
+          cd "$PROJECT_DIR"
+          gradle assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: converted-debug-apk

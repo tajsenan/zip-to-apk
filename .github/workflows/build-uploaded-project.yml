@@ -1,0 +1,29 @@
+name: Build uploaded Android ZIP
+on:
+  push:
+    paths:
+      - 'input/project.zip'
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Extract project
+        run: |
+          mkdir -p uploaded
+          unzip -q input/project.zip -d uploaded
+          test -f uploaded/settings.gradle -o -f uploaded/settings.gradle.kts
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build APK
+        working-directory: uploaded
+        run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: converted-debug-apk
+          path: uploaded/**/build/outputs/apk/debug/*.apk
+          if-no-files-found: error

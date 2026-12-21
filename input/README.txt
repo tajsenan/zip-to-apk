@@ -1,0 +1,1 @@
+ضع التطبيق ZIP الذي تريد بناءه في هذا المسار باسم project.zip. يجب أن يحتوي الأرشيف على مشروع Android Gradle مع settings.gradle أو settings.gradle.kts.

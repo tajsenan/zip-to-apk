@@ -20,6 +20,8 @@ import java.util.concurrent.Executors;
 public class MainActivity extends Activity {
     private static final int PICK_ZIP = 41;
     private static final int CREATE_APK = 42;
+    private static final String PREFS = "zip_to_apk_prefs";
+    private static final String LAST_COMMIT_KEY = "last_uploaded_commit_sha";
     private byte[] pendingApk;
     private Uri zipUri;
     private TextView fileLabel, status;
@@ -143,18 +145,27 @@ public class MainActivity extends Activity {
         return c;
     }
 
-    private void startDownload() { startDownload(null); }
+    private void startDownload() {
+        String savedSha = getSharedPreferences(PREFS, MODE_PRIVATE).getString(LAST_COMMIT_KEY, "");
+        if (savedSha.isEmpty()) {
+            status.setText("لا يوجد رفع جديد محفوظ. اختر ملف ZIP وارفعه أولاً.");
+            return;
+        }
+        startDownload(savedSha);
+    }
 
     private void startDownload(String expectedCommitSha) {
+        if (expectedCommitSha == null || expectedCommitSha.isEmpty()) {
+            status.setText("لا يمكن تحديد عملية الرفع المطلوبة. ارفع ملف ZIP من جديد.");
+            return;
+        }
         String pat = token.getText().toString().trim();
         if (pat.isEmpty()) { status.setText("أدخل GitHub token أولاً."); return; }
-        status.setText("جارٍ البحث عن آخر APK ناجح...");
+        status.setText("جارٍ البحث عن APK الخاص بآخر ملف رفعته...");
         executor.execute(() -> {
             try {
                 String base = "https://api.github.com/repos/tajsenan/zip-to-apk";
-                String runsUrl = base + "/actions/workflows/build-uploaded-project.yml/runs?per_page=20";
-                if (expectedCommitSha != null && !expectedCommitSha.isEmpty()) runsUrl += "&head_sha=" + expectedCommitSha;
-                else runsUrl += "&status=success";
+                String runsUrl = base + "/actions/workflows/build-uploaded-project.yml/runs?per_page=50&head_sha=" + URLEncoder.encode(expectedCommitSha, "UTF-8");
                 HttpURLConnection runs = api(runsUrl, pat);
                 int rc = runs.getResponseCode();
                 if (rc != 200) throw new Exception("تعذر قراءة نتائج البناء (" + rc + "): " + readStream(runs.getErrorStream()));
@@ -164,8 +175,11 @@ public class MainActivity extends Activity {
                 JSONObject selectedRun = null;
                 for (int i = 0; i < list.length(); i++) {
                     JSONObject candidate = list.getJSONObject(i);
-                    if (expectedCommitSha == null || expectedCommitSha.equals(candidate.optString("head_sha"))) {
-                        if ("completed".equals(candidate.optString("status")) && "success".equals(candidate.optString("conclusion"))) { selectedRun = candidate; break; }
+                    if (expectedCommitSha.equals(candidate.optString("head_sha"))
+                            && "completed".equals(candidate.optString("status"))
+                            && "success".equals(candidate.optString("conclusion"))) {
+                        selectedRun = candidate;
+                        break;
                     }
                 }
                 if (selectedRun == null) throw new Exception("البناء لم يكتمل بنجاح بعد. أعد المحاولة بعد قليل.");
@@ -259,6 +273,7 @@ public class MainActivity extends Activity {
         String pat = token.getText().toString().trim();
         if (zipUri == null) { status.setText("اختر ملف ZIP أولاً."); return; }
         if (pat.isEmpty()) { status.setText("أدخل GitHub token أولاً."); return; }
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(LAST_COMMIT_KEY).apply();
         status.setText("جارٍ رفع الملف... لا تغلق التطبيق.");
         executor.execute(() -> {
             try {
@@ -303,7 +318,8 @@ public class MainActivity extends Activity {
                 if (code < 200 || code >= 300) throw new Exception("GitHub رفض الرفع (" + code + "): " + result);
                 c.disconnect();
                 String commitSha = new JSONObject(result.toString()).getJSONObject("commit").getString("sha");
-                runOnUiThread(() -> status.setText("اكتمل رفع ZIP. جارٍ انتظار انتهاء بناء APK..."));
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(LAST_COMMIT_KEY, commitSha).apply();
+                runOnUiThread(() -> status.setText("اكتمل رفع ZIP. تم حفظ رقم هذه العملية، وجارٍ انتظار بنائها..."));
                 waitForBuild(pat, commitSha);
             } catch (Exception e) {
                 String msg = e.getMessage();
